@@ -10,7 +10,7 @@ on:
       - '.github/workflows/ick-compilers.yml'
       - '.github/workflows/ambient-light-apk.yml'
   push:
-    branches: [main]
+    branches: [ambient-light]
     paths:
       - 'app/**'
       - 'accelerometer/**'
@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   compilers:
-    uses: Ashtray-Archer/utilities-android-phone-user/.github/workflows/ick-compilers.yml@44a5bc5eea8ec34689603f5f4bc58df0dac1208a
+    uses: Ashtray-Archer/utilities-android-phone-user/.github/workflows/ick-compilers.yml@ec9b10a7e5c1575a395cfc31693df20f76d82d07
 
   build:
     needs: compilers
@@ -56,8 +56,9 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: Ashtray-Archer/utilities-android-phone-user
-          ref: 44a5bc5eea8ec34689603f5f4bc58df0dac1208a
+          ref: ec9b10a7e5c1575a395cfc31693df20f76d82d07
           path: .utilities
+          persist-credentials: false
       - name: Check out the shared charcoal presentation contract
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -79,8 +80,9 @@ jobs:
           repository: isomorphisms/ai-ci
           ref: 4ea071a96239f3a29ca6d98454feb59947d87cfe
           path: .ai-ci-ick
-      # Maintained source is produced by the three qualified Android ICK stages.
-      # No host compiler is consumed by this native-only package job.
+      - name: Qualify host ICK for Subpixel coverage and startup tests
+        id: host-ick
+        uses: isomorphisms/ai-ci/ick-host@4ea071a96239f3a29ca6d98454feb59947d87cfe
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           pattern: ick-*
@@ -114,7 +116,11 @@ jobs:
         run: |
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018'
 
-      - name: Build signed native APKs
+      - name: Test first readings and build signed native APKs
+        shell: bash
+        env:
+          ICK: ${{ steps.host-ick.outputs.compiler }}
+          ICK_FLAGS: ${{ steps.host-ick.outputs.link_flags }}
         run: |
           mkdir -p receipts
           ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018" \
@@ -134,7 +140,7 @@ jobs:
               exit 1
             fi
             "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk" |
-              grep -F "package: name='com.isomorphisms.ambientlight' versionCode='1'"
+              grep -F "package: name='com.isomorphisms.ambientlight' versionCode='2' versionName='0.1.1'"
             unzip -p "$apk" "lib/$abi/libambient_light.so" > "$RUNNER_TEMP/ambient-light-$abi.so"
             if readelf -S "$RUNNER_TEMP/ambient-light-$abi.so" | grep -q '[.]debug_'; then
               echo 'FAIL: debug sections survived stripping' >&2
@@ -148,37 +154,35 @@ jobs:
           grep -q 'Tag_THUMB_ISA_use: Thumb-2' receipts/arm-attributes.txt
           printf '%s\n' 'PASS package checks; physical-device acceptance remains PENDING' > receipts/package.txt
 
+      - name: Retain single-ABI test APKs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ambient-light-apks-${{ env.CANDIDATE_SHA }}
+          path: app/build/outputs/apk/distribution/ambient-light-*.apk
+          if-no-files-found: error
+
       - name: Check out shared native-frame acceptance
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: isomorphisms/ai-ci
           ref: cfd051c54c200728f658a7cb3cd7828aa5992d8a
           path: .ai-ci-font
-      - name: Acquire authenticated compiled Grease for native-frame acceptance
+      - name: Rebuild the digest-pinned Grease runtime for native-frame acceptance
+        uses: isomorphisms/fastchat/.github/actions/pinned-grease@416775d6a717211c091c566ceae32426e086127a
+      - name: Assemble and check Grease for native-frame acceptance
         shell: sh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           mkdir -p .grease/bin
-          gh api repos/dilapidated-shed/grease/actions/artifacts/13062637698/zip > "$RUNNER_TEMP/conway-grease.zip"
-          printf '%s  %s\n' fb500602a8ad878913e596f734c37769a5c7f3d2ac6941ee69ce22e31f479a19 "$RUNNER_TEMP/conway-grease.zip" | sha256sum -c -
-          unzip -p "$RUNNER_TEMP/conway-grease.zip" _bin/cxx-asan/ysh > .grease/bin/ysh
+          cp grease/_bin/cxx-asan/ysh .grease/bin/ysh
           curl --fail --location --silent --show-error \
-            https://github.com/isomorphisms/grease/releases/download/tablet-aarch64-9b3dc8904891/grease-aarch64-termux.tar.gz \
+            https://github.com/dilapidated-shed/grease/releases/download/tablet-aarch64-9b3dc8904891/grease-aarch64-termux.tar.gz \
             --output "$RUNNER_TEMP/conway-launcher.tar.gz"
           printf '%s  %s\n' 3ddb962ef313e528e525fa03518f494577e921c2201ecb49f7a11f2fbf4e82b2 "$RUNNER_TEMP/conway-launcher.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/conway-launcher.tar.gz" -C .grease ./bin/grease
           printf '%s  %s\n' 37088097c36a2f82cf45aaea9392e4a4cf16155fecb9da87d08a9c7fb4d92e4a .grease/bin/grease | sha256sum -c -
           printf '%s  %s\n' 7e31cd05b7a9d8fb2a4a9e003a7f3fcb0159138506d17f0fb28da8cbe22aa85c .grease/bin/ysh | sha256sum -c -
           chmod 755 .grease/bin/grease .grease/bin/ysh
-
-      - name: Retain single-ABI delivery APKs
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: ambient-light-apks-${{ env.CANDIDATE_SHA }}
-          path: app/build/outputs/apk/distribution/ambient-light-*.apk
-          if-no-files-found: error
 
       - name: Enable emulator acceleration
         run: |
@@ -192,6 +196,7 @@ jobs:
           api-level: 35
           arch: x86_64
           target: default
+          disable-linux-hw-accel: false
           disable-animations: true
           script: ${{ github.workspace }}/.grease/bin/grease ${{ github.workspace }}/.ai-ci-font/android/native-frame.grease
 
