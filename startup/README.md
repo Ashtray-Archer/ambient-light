@@ -43,8 +43,44 @@ The median of the first two draws summed within each process fell from
 including row padding. Measured inside the original coverage routine, the
 median share of those two draws was 99.2%. Generating the masks at build
 time removes that work from this path. The stripped ARM64 library grew
-from 75,392 to 228,152 bytes. The shipped APK size also depends on compression.
+from 75,392 to 228,152 bytes in the rendering experiment and measured
+228,120 bytes after the repeat-event change. The APK stores native code
+without compression.
+
+The paired data compare the previous charcoal adapter with the
+[initial timing change](https://github.com/Ashtray-Archer/utilities-android-phone-user/commit/ec9b10a7e5c1575a395cfc31693df20f76d82d07).
+A follow-up skips identical readings after successful posts. Replaying
+all three draws with the follow-up still matched the original pixel buffers
+and made zero calls to the coverage renderer.
 
 These are host rendering times. A real launch can skip the waiting frame.
 The C67 test must measure sensor activation, event handling and posting
 on the same run. No physical latency is inferred here.
+
+## Android runtime check
+
+The updated [native adapter](https://github.com/Ashtray-Archer/utilities-android-phone-user/blob/118ae99872250319bb865ec74f437c10180167bf/instrument/native_main.c)
+ran in an Android 9 x86-64 software emulator. A harness called
+`android_main` with scripted resume, window and focus commands. It used the
+Android sensor service and looper, plus a 480 × 800 ImageReader surface.
+The harness delayed the first window command by 200 ms on purpose to
+exercise delivery before window creation. The loaded library's SHA-256 was
+`5a9d0217b9558b281e5aa3b0d7b933708ea4ff13a2a1ae1ebf53f84d85af3802`.
+
+The receiver counted all four frames without filtering. It received
+0 lux, then 87 lux after the virtual sensor changed. Following pause
+and resume at steady 87 lux, it received WAITING and then 87 lux again.
+The two 87-lux buffers were identical. All four buffers matched their
+counterparts from the previous renderer.
+
+| Activation | Register ms | Return to event ms | Event to post ms | Glyph work ms | Resume to post ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First, delayed window | 9.985 | 8.590 | 572.900 | 0.053 | 603.247 |
+| Resume | 25.460 | 67.286 | 139.963 | 0.064 | 232.781 |
+
+Glyph work overlaps the other intervals. Process age at native entry was
+5,539.840 ms in the harness. Sensor setup took 58.507 ms. These figures
+demonstrate the timing records on a slow software emulator. They do not
+represent an installed app launch, a physical screen or C67 performance.
+An earlier comparison harness closed the image reader with a callback
+in flight. The final run allowed callbacks to drain and exited successfully.

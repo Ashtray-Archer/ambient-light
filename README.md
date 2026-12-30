@@ -53,8 +53,14 @@ A post hands the frame to Android. Actual display time and the time from
 a launcher tap are outside these measurements. The app logs native entry
 to the first reading post as well. Quiet sensors do not trigger timed polls.
 A transient failure posting the first reading gets up to three retries.
+Equal values with newer timestamps keep their place in the event sequence
+without repainting a measurement already on screen.
 
-[The shared adapter](https://github.com/Ashtray-Archer/utilities-android-phone-user/tree/ec9b10a7e5c1575a395cfc31693df20f76d82d07/instrument)
+After the generic launch check the emulator job requires a separate
+`first_lux` record for that process and captures another screenshot. A
+waiting frame alone cannot pass the measurement check.
+
+[The shared adapter](https://github.com/Ashtray-Archer/utilities-android-phone-user/tree/118ae99872250319bb865ec74f437c10180167bf/instrument)
 builds its masks with the same pinned Subpixel renderer and checks them
 against fresh coverage. [The host comparison](startup/README.md) isolates
 rendering from sensor delivery. Physical latency on the C67 remains open.

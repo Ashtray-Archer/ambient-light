@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   compilers:
-    uses: Ashtray-Archer/utilities-android-phone-user/.github/workflows/ick-compilers.yml@ec9b10a7e5c1575a395cfc31693df20f76d82d07
+    uses: Ashtray-Archer/utilities-android-phone-user/.github/workflows/ick-compilers.yml@118ae99872250319bb865ec74f437c10180167bf
 
   build:
     needs: compilers
@@ -56,7 +56,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: Ashtray-Archer/utilities-android-phone-user
-          ref: ec9b10a7e5c1575a395cfc31693df20f76d82d07
+          ref: 118ae99872250319bb865ec74f437c10180167bf
           path: .utilities
           persist-credentials: false
       - name: Check out the shared charcoal presentation contract
@@ -190,7 +190,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Replace-install, launch and draw on emulator
+      - name: Verify replacement, launch and a measurement on the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
@@ -198,7 +198,11 @@ jobs:
           target: default
           disable-linux-hw-accel: false
           disable-animations: true
-          script: ${{ github.workspace }}/.grease/bin/grease ${{ github.workspace }}/.ai-ci-font/android/native-frame.grease
+          script: |
+            ${{ github.workspace }}/.grease/bin/grease ${{ github.workspace }}/.ai-ci-font/android/native-frame.grease
+            timeout 30 adb logcat -b main --pid="$(awk '$1 == "pid" {print $2}' receipts/emulator.tsv)" -m 1 -e first_lux Instrument:I '*:S' > receipts/first-lux.txt
+            grep -E 'first_lux attempt=[1-9][0-9]* native_to_post_ns=[0-9]+ resume_to_post_ns=[0-9]+ register_ns=[0-9]+ registered_to_valid_ns=[0-9]+ event_to_post_ns=[0-9]+ glyph_ns=[0-9]+ render_ns=[0-9]+' receipts/first-lux.txt
+            adb exec-out screencap -p > receipts/measurement.png
 
       - name: Retain exact-head evidence
         if: always()
