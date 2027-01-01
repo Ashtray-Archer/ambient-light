@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'app/**'
+      - 'tests/**'
       - 'accelerometer/**'
       - 'geometry/**'
       - 'icky/**'
@@ -13,6 +14,7 @@ on:
     branches: [main]
     paths:
       - 'app/**'
+      - 'tests/**'
       - 'accelerometer/**'
       - 'geometry/**'
       - 'icky/**'
@@ -27,6 +29,32 @@ permissions:
 jobs:
   compilers:
     uses: Ashtray-Archer/utilities-android-phone-user/.github/workflows/ick-compilers.yml@e892720ee0d9814b99d4b1c4cdd650c43de71a0a
+
+  light-events:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check out shared instrument source and packaging
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: Ashtray-Archer/utilities-android-phone-user
+          ref: e892720ee0d9814b99d4b1c4cdd650c43de71a0a
+          path: .utilities
+      - name: Check out canonical shared font
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/rough.framebuffer
+          ref: 83ea1bf4989a8857b9d70c9ae238aa9e0932bf0e
+          path: .subpixel
+      - uses: isomorphisms/ai-ci/ick-host@4ea071a96239f3a29ca6d98454feb59947d87cfe
+        id: host
+      - name: Run the pinned light event loop with a simulated sensor
+        run: |
+          "${{ steps.host.outputs.compiler }}" -fno-link-libatomic -std=c17 -Wall -Wextra -Werror -Wpedantic -Wshadow -O2 -Itests/platform -I.utilities -I.subpixel/subpixel/include tests/light.c .subpixel/subpixel/src/curve_patch.c .subpixel/subpixel/src/curve_patch_5x5.c .subpixel/subpixel/src/coverage_plane.c .subpixel/subpixel/src/path.c .subpixel/subpixel/src/font.c .subpixel/subpixel/examples/font_5x7.c -lm -o "$RUNNER_TEMP/light"
+          "$RUNNER_TEMP/light"
 
   build:
     needs: compilers
@@ -145,24 +173,7 @@ jobs:
           repository: isomorphisms/ai-ci
           ref: cfd051c54c200728f658a7cb3cd7828aa5992d8a
           path: .ai-ci-font
-      - name: Acquire authenticated compiled Grease for native-frame acceptance
-        shell: sh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          mkdir -p .grease/bin
-          gh api repos/dilapidated-shed/grease/actions/artifacts/12192502970/zip > "$RUNNER_TEMP/conway-grease.zip"
-          printf '%s  %s\n' 295329ec3bb419d90364fcb5937eafe4306b03f68b7aaa63089dadde8082ffb5 "$RUNNER_TEMP/conway-grease.zip" | sha256sum -c -
-          unzip -p "$RUNNER_TEMP/conway-grease.zip" _bin/cxx-asan/ysh > .grease/bin/ysh
-          curl --fail --location --silent --show-error \
-            https://github.com/isomorphisms/grease/releases/download/tablet-aarch64-9b3dc8904891/grease-aarch64-termux.tar.gz \
-            --output "$RUNNER_TEMP/conway-launcher.tar.gz"
-          printf '%s  %s\n' 3ddb962ef313e528e525fa03518f494577e921c2201ecb49f7a11f2fbf4e82b2 "$RUNNER_TEMP/conway-launcher.tar.gz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/conway-launcher.tar.gz" -C .grease ./bin/grease
-          printf '%s  %s\n' 37088097c36a2f82cf45aaea9392e4a4cf16155fecb9da87d08a9c7fb4d92e4a .grease/bin/grease | sha256sum -c -
-          printf '%s  %s\n' 7e31cd05b7a9d8fb2a4a9e003a7f3fcb0159138506d17f0fb28da8cbe22aa85c .grease/bin/ysh | sha256sum -c -
-          chmod 755 .grease/bin/grease .grease/bin/ysh
+      - uses: isomorphisms/ai-ci/.github/actions/android-observer-grease@4af22ecd368f3af81594a49f8231b4ba0822e018
 
       - name: Retain single-ABI delivery APKs
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -184,7 +195,7 @@ jobs:
           arch: x86_64
           target: default
           disable-animations: true
-          script: ${{ github.workspace }}/.grease/bin/grease ${{ github.workspace }}/.ai-ci-font/android/native-frame.grease
+          script: '"$GREASE" "$GITHUB_WORKSPACE/.ai-ci-font/android/native-frame.grease"'
 
       - name: Retain exact-head evidence
         if: always()
